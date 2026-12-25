@@ -1,7 +1,7 @@
 # Nifty Options Risk Calculator
 
 A small, dependency-free Python tool that helps buyers of Indian index
-options (Nifty, Bank Nifty, and similar) answer three questions **before**
+options (Nifty, Bank Nifty, and similar) answer four questions **before**
 entering a trade:
 
 1. **How many lots can I buy?** — position sizing from your capital and
@@ -9,6 +9,9 @@ entering a trade:
 2. **Where is my breakeven?** — the spot price at expiry where a bought
    call or put starts making money.
 3. **What happens at expiry?** — a profit/loss table across spot prices.
+4. **Should I stop trading today?** — a daily loss limit check that
+   tells you your remaining risk budget, and says stop when the
+   limit is hit.
 
 Most beginner losses in options buying come from position size, not from
 being wrong about direction. This tool makes the risk numbers impossible
@@ -111,6 +114,38 @@ Without `--spots`, the table covers spot prices around the strike;
 `--step` controls the gap between rows. Ready-made commands are also in
 [`examples/examples.sh`](examples/examples.sh).
 
+### 4. Daily loss limit — should you stop trading today?
+
+Set a hard maximum loss for the day before the market opens. Say your
+daily limit is ₹2,000, your per-trade cap is ₹1,000, and you have
+already lost ₹1,000 in one trade:
+
+```sh
+python3 -m nifty_risk daily-limit --daily-max-loss 2000 \
+    --losses-so-far 1000 --trades-taken 1 --per-trade-max-loss 1000
+```
+
+```text
+Daily max loss:  ₹2,000.00
+Losses so far:   ₹1,000.00 (50% of the limit, 1 trade(s) taken)
+Remaining today: ₹1,000.00
+
+You have room for 1 more full-risk trade(s) at ₹1,000.00 max loss each.
+You may continue, but the next trade must risk at most ₹1,000.00 — and less if your per-trade cap is smaller.
+```
+
+When losses reach the limit, it says so plainly:
+
+```text
+STOP TRADING FOR TODAY. Your daily loss limit is hit.
+Close the terminal. No revenge trade, no averaging down — protect tomorrow's capital.
+```
+
+`--losses-so-far`, `--trades-taken` and `--per-trade-max-loss` are
+optional. If the remaining budget is smaller than your per-trade cap,
+the tool warns you to risk at most the remaining amount — or stop —
+instead of quietly raising the daily limit.
+
 ## The formulas, in plain words
 
 - **Risk budget** = capital × risk % ÷ 100.
@@ -125,11 +160,14 @@ Without `--spots`, the table covers spot prices around the strike;
   strike − premium.
 - **Payoff at expiry (call)** = max(spot − strike, 0) − premium, per
   share. **Payoff (put)** = max(strike − spot, 0) − premium.
+- **Remaining daily budget** = daily max loss − losses so far today.
+  When it reaches zero, trading stops for the day. Full-risk trades
+  left = remaining budget ÷ per-trade cap, rounded **down**.
 
 ## Use it as a library
 
 ```python
-from nifty_risk import position_size, breakeven, payoff_table
+from nifty_risk import position_size, breakeven, payoff_table, daily_limit
 
 size = position_size(capital=20000, risk_percent=5, premium=120,
                      lot_size=25, stop_loss_points=40)
@@ -140,6 +178,10 @@ print(breakeven("call", strike=26000, premium=120))   # 26120.0
 for row in payoff_table("put", strike=26000, premium=120,
                         spots=[25600, 26000, 26400], quantity=25):
     print(row.spot, row.total_pnl)
+
+today = daily_limit(daily_max_loss=2000, losses_so_far=1000,
+                    trades_taken=1, per_trade_max_loss=1000)
+print(today.remaining_budget, today.limit_hit)   # 1000.0 False
 ```
 
 ## Tests
@@ -150,7 +192,7 @@ python3 -m unittest discover -s tests -v
 
 ## Roadmap
 
-- [ ] Daily loss limit helper (stop trading after a set daily loss)
+- [x] Daily loss limit helper (stop trading after a set daily loss) — added in v1.1
 - [ ] Risk:reward check with a target premium
 - [ ] Charges estimator (brokerage, STT, exchange fees) — clearly
       labelled as an estimate
