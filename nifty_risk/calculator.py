@@ -9,6 +9,7 @@ questions an index options *buyer* should answer before entering a trade:
 1. How many lots can I buy without risking more than my plan allows?
 2. Where does the underlying need to be at expiry for me to break even?
 3. What do I make or lose at expiry at different spot prices?
+4. Have I hit my daily loss limit, and should I stop trading today?
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from dataclasses import dataclass
 __all__ = [
     "PositionSize",
     "PayoffRow",
+    "DailyLimit",
+    "daily_limit",
     "position_size",
     "breakeven",
     "payoff_at_expiry",
@@ -43,6 +46,21 @@ class PositionSize:
 
 
 @dataclass(frozen=True)
+class DailyLimit:
+    """Result of a daily loss limit check."""
+
+    daily_max_loss: float
+    losses_so_far: float
+    trades_taken: int
+    remaining_budget: float
+    percent_used: float
+    limit_hit: bool
+    over_by: float
+    per_trade_max_loss: float | None
+    full_risk_trades_left: int | None
+
+
+@dataclass(frozen=True)
 class PayoffRow:
     """Profit/loss at expiry for one spot price."""
 
@@ -55,6 +73,11 @@ class PayoffRow:
 def _require_positive(name: str, value: float) -> None:
     if not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be a positive number, got {value!r}.")
+
+
+def _require_non_negative(name: str, value: float) -> None:
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} cannot be negative, got {value!r}.")
 
 
 def _normalise_option_type(option_type: str) -> str:
@@ -124,6 +147,68 @@ def position_size(
         risk_per_lot=risk_per_lot,
         max_loss=lots * risk_per_lot,
         premium_outlay=quantity * premium,
+    )
+
+
+def daily_limit(
+    *,
+    daily_max_loss: float,
+    losses_so_far: float = 0,
+    trades_taken: int = 0,
+    per_trade_max_loss: float | None = None,
+) -> DailyLimit:
+    """Check today's losses against a daily loss limit.
+
+    A daily loss limit is a hard stop: once losses for the day reach
+    it, trading stops for the day. No revenge trade, no averaging
+    down to "win it back" — that is how a bad day becomes a blow-up.
+
+    Args:
+        daily_max_loss: The most you allow yourself to lose today,
+            in rupees (for example ``2000``).
+        losses_so_far: Realised losses so far today, in rupees.
+            Count losses only; if you are net profitable, pass ``0``
+            (or your net loss if the day is red overall).
+        trades_taken: Number of trades already taken today.
+        per_trade_max_loss: Optional per-trade risk cap in rupees.
+            When given, the result also says how many more full-risk
+            trades fit inside the remaining daily budget.
+
+    Returns:
+        A :class:`DailyLimit`. ``limit_hit`` is True when losses have
+        reached or passed the daily maximum; ``remaining_budget`` is
+        then 0 and ``over_by`` says by how much the limit was passed.
+
+    Raises:
+        ValueError: If the daily maximum or per-trade cap is not
+            positive, losses are negative, or trades_taken is not a
+            non-negative whole number.
+    """
+    _require_positive("daily_max_loss", daily_max_loss)
+    _require_non_negative("losses_so_far", losses_so_far)
+    if not isinstance(trades_taken, int) or isinstance(trades_taken, bool) or trades_taken < 0:
+        raise ValueError(
+            f"trades_taken must be a non-negative whole number, got {trades_taken!r}."
+        )
+    if per_trade_max_loss is not None:
+        _require_positive("per_trade_max_loss", per_trade_max_loss)
+
+    remaining = max(daily_max_loss - losses_so_far, 0.0)
+    limit_hit = losses_so_far >= daily_max_loss
+    full_risk_left = None
+    if per_trade_max_loss is not None:
+        full_risk_left = int(remaining // per_trade_max_loss)
+
+    return DailyLimit(
+        daily_max_loss=daily_max_loss,
+        losses_so_far=losses_so_far,
+        trades_taken=trades_taken,
+        remaining_budget=remaining,
+        percent_used=losses_so_far / daily_max_loss * 100,
+        limit_hit=limit_hit,
+        over_by=max(losses_so_far - daily_max_loss, 0.0),
+        per_trade_max_loss=per_trade_max_loss,
+        full_risk_trades_left=full_risk_left,
     )
 
 

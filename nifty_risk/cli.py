@@ -8,6 +8,9 @@ Examples:
 
     python3 -m nifty_risk payoff call --strike 26000 --premium 120 \
         --quantity 25 --step 200
+
+    python3 -m nifty_risk daily-limit --daily-max-loss 2000 \
+        --losses-so-far 1000 --trades-taken 1 --per-trade-max-loss 1000
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import sys
 
 from .calculator import (
     breakeven,
+    daily_limit,
     default_spot_prices,
     format_inr,
     payoff_table,
@@ -28,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nifty-risk",
         description=(
-            "Position sizing, breakeven and expiry payoff for buyers of "
+            "Position sizing, daily loss limit, breakeven and expiry payoff for buyers of "
             "Indian index options (Nifty, Bank Nifty, ...). "
             "Educational tool only — not financial advice."
         ),
@@ -72,6 +76,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Gap between spot prices in the table. Default: 100")
     payoff.add_argument("--spots", type=float, nargs="+", metavar="SPOT",
                         help="Your own spot prices instead of the default range")
+
+    daily = subparsers.add_parser(
+        "daily-limit", help="Have you hit today's loss limit? Should you stop?"
+    )
+    daily.add_argument("--daily-max-loss", type=float, required=True,
+                       help="Most you may lose today in rupees, e.g. 2000")
+    daily.add_argument("--losses-so-far", type=float, default=0,
+                       help="Realised losses so far today in rupees. Default: 0")
+    daily.add_argument("--trades-taken", type=int, default=0,
+                       help="Trades already taken today. Default: 0")
+    daily.add_argument("--per-trade-max-loss", type=float, default=None,
+                       help="Optional per-trade risk cap in rupees, e.g. 1000")
 
     return parser
 
@@ -141,6 +157,43 @@ def _run_payoff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_daily_limit(args: argparse.Namespace) -> int:
+    result = daily_limit(
+        daily_max_loss=args.daily_max_loss,
+        losses_so_far=args.losses_so_far,
+        trades_taken=args.trades_taken,
+        per_trade_max_loss=args.per_trade_max_loss,
+    )
+    print(f"Daily max loss:  {format_inr(result.daily_max_loss)}")
+    print(f"Losses so far:   {format_inr(result.losses_so_far)} "
+          f"({result.percent_used:g}% of the limit, "
+          f"{result.trades_taken} trade(s) taken)")
+    print(f"Remaining today: {format_inr(result.remaining_budget)}")
+    print()
+    if result.limit_hit:
+        print("STOP TRADING FOR TODAY. Your daily loss limit is hit"
+              + (f" and passed by {format_inr(result.over_by)}" if result.over_by else "")
+              + ".")
+        print("Close the terminal. No revenge trade, no averaging down — "
+              "protect tomorrow's capital.")
+        return 0
+    if result.per_trade_max_loss is not None:
+        if result.full_risk_trades_left == 0:
+            print(f"Careful: only {format_inr(result.remaining_budget)} of risk "
+                  f"budget is left, less than your per-trade cap of "
+                  f"{format_inr(result.per_trade_max_loss)}.")
+            print("Either risk at most the remaining amount on one last "
+                  "trade, or stop here. Do not raise the daily limit.")
+            return 0
+        print(f"You have room for {result.full_risk_trades_left} more "
+              f"full-risk trade(s) at {format_inr(result.per_trade_max_loss)} "
+              "max loss each.")
+    print("You may continue, but the next trade must risk at most "
+          f"{format_inr(result.remaining_budget)} — and less if your "
+          "per-trade cap is smaller.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -151,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
             return _run_breakeven(args)
         if args.command == "payoff":
             return _run_payoff(args)
+        if args.command == "daily-limit":
+            return _run_daily_limit(args)
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
