@@ -48,6 +48,44 @@ class CliTests(unittest.TestCase):
         self.assertIn("-₹3,000.00", out)
         self.assertIn("₹7,000.00", out)
 
+    def test_daily_limit_command_with_room_left(self) -> None:
+        code, out, _ = run_cli([
+            "daily-limit", "--daily-max-loss", "2000",
+            "--losses-so-far", "1000", "--trades-taken", "1",
+            "--per-trade-max-loss", "1000",
+        ])
+        self.assertEqual(code, 0)
+        self.assertIn("Remaining today: ₹1,000.00", out)
+        self.assertIn("1 more full-risk trade(s)", out)
+        self.assertNotIn("STOP TRADING", out)
+
+    def test_daily_limit_command_says_stop_when_hit(self) -> None:
+        code, out, _ = run_cli([
+            "daily-limit", "--daily-max-loss", "2000",
+            "--losses-so-far", "2000", "--trades-taken", "2",
+        ])
+        self.assertEqual(code, 0)
+        self.assertIn("STOP TRADING FOR TODAY", out)
+        self.assertIn("Remaining today: ₹0.00", out)
+
+    def test_daily_limit_command_warns_below_per_trade_cap(self) -> None:
+        code, out, _ = run_cli([
+            "daily-limit", "--daily-max-loss", "2000",
+            "--losses-so-far", "1500", "--trades-taken", "2",
+            "--per-trade-max-loss", "1000",
+        ])
+        self.assertEqual(code, 0)
+        self.assertIn("Careful:", out)
+        self.assertIn("Do not raise the daily limit.", out)
+
+    def test_daily_limit_invalid_input_is_a_clean_error(self) -> None:
+        code, _, err = run_cli([
+            "daily-limit", "--daily-max-loss", "2000", "--losses-so-far", "-100",
+        ])
+        self.assertEqual(code, 2)
+        self.assertIn("Error:", err)
+        self.assertNotIn("Traceback", err)
+
     def test_invalid_input_is_a_clean_error_not_a_traceback(self) -> None:
         code, _, err = run_cli([
             "size", "--capital", "20000", "--risk-percent", "5",

@@ -4,6 +4,7 @@ import unittest
 
 from nifty_risk.calculator import (
     breakeven,
+    daily_limit,
     default_spot_prices,
     format_inr,
     payoff_at_expiry,
@@ -69,6 +70,72 @@ class PositionSizeTests(unittest.TestCase):
                 capital=20000, risk_percent=150, premium=120,
                 lot_size=25, stop_loss_points=40,
             )
+
+
+class DailyLimitTests(unittest.TestCase):
+    def test_half_the_daily_limit_used(self) -> None:
+        # ₹2,000 daily cap, ₹1,000 lost in 1 trade, ₹1,000 per-trade cap.
+        result = daily_limit(
+            daily_max_loss=2000, losses_so_far=1000,
+            trades_taken=1, per_trade_max_loss=1000,
+        )
+        self.assertFalse(result.limit_hit)
+        self.assertEqual(result.remaining_budget, 1000)
+        self.assertEqual(result.percent_used, 50)
+        self.assertEqual(result.full_risk_trades_left, 1)
+        self.assertEqual(result.over_by, 0)
+
+    def test_limit_hit_exactly(self) -> None:
+        result = daily_limit(
+            daily_max_loss=2000, losses_so_far=2000,
+            trades_taken=2, per_trade_max_loss=1000,
+        )
+        self.assertTrue(result.limit_hit)
+        self.assertEqual(result.remaining_budget, 0)
+        self.assertEqual(result.full_risk_trades_left, 0)
+        self.assertEqual(result.over_by, 0)
+
+    def test_limit_passed_reports_over_by(self) -> None:
+        result = daily_limit(daily_max_loss=2000, losses_so_far=2600, trades_taken=3)
+        self.assertTrue(result.limit_hit)
+        self.assertEqual(result.remaining_budget, 0)
+        self.assertEqual(result.over_by, 600)
+        self.assertEqual(result.percent_used, 130)
+
+    def test_fresh_day_has_full_budget(self) -> None:
+        result = daily_limit(daily_max_loss=2000, per_trade_max_loss=1000)
+        self.assertFalse(result.limit_hit)
+        self.assertEqual(result.remaining_budget, 2000)
+        self.assertEqual(result.percent_used, 0)
+        self.assertEqual(result.full_risk_trades_left, 2)
+
+    def test_remaining_below_per_trade_cap(self) -> None:
+        result = daily_limit(
+            daily_max_loss=2000, losses_so_far=1500,
+            trades_taken=2, per_trade_max_loss=1000,
+        )
+        self.assertFalse(result.limit_hit)
+        self.assertEqual(result.remaining_budget, 500)
+        self.assertEqual(result.full_risk_trades_left, 0)
+
+    def test_per_trade_cap_is_optional(self) -> None:
+        result = daily_limit(daily_max_loss=2000, losses_so_far=500, trades_taken=1)
+        self.assertIsNone(result.per_trade_max_loss)
+        self.assertIsNone(result.full_risk_trades_left)
+        self.assertEqual(result.remaining_budget, 1500)
+
+    def test_rejects_invalid_inputs(self) -> None:
+        bad_calls = [
+            dict(daily_max_loss=0),
+            dict(daily_max_loss=-2000),
+            dict(daily_max_loss=2000, losses_so_far=-100),
+            dict(daily_max_loss=2000, trades_taken=-1),
+            dict(daily_max_loss=2000, trades_taken=1.5),
+            dict(daily_max_loss=2000, per_trade_max_loss=0),
+        ]
+        for kwargs in bad_calls:
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                daily_limit(**kwargs)
 
 
 class BreakevenTests(unittest.TestCase):
