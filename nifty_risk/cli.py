@@ -11,6 +11,9 @@ Examples:
 
     python3 -m nifty_risk daily-limit --daily-max-loss 2000 \
         --losses-so-far 1000 --trades-taken 1 --per-trade-max-loss 1000
+
+    python3 -m nifty_risk risk-reward --premium 120 --stop-loss 40 \
+        --target 200 --lot-size 25
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from .calculator import (
     format_inr,
     payoff_table,
     position_size,
+    risk_reward,
 )
 
 
@@ -32,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nifty-risk",
         description=(
-            "Position sizing, daily loss limit, breakeven and expiry payoff for buyers of "
+            "Position sizing, daily loss limit, risk:reward, breakeven and expiry payoff for buyers of "
             "Indian index options (Nifty, Bank Nifty, ...). "
             "Educational tool only — not financial advice."
         ),
@@ -88,6 +92,18 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Trades already taken today. Default: 0")
     daily.add_argument("--per-trade-max-loss", type=float, default=None,
                        help="Optional per-trade risk cap in rupees, e.g. 1000")
+
+    rr = subparsers.add_parser(
+        "risk-reward", help="Is the reward at your target worth the risk at your stop?"
+    )
+    rr.add_argument("--premium", type=float, required=True,
+                    help="Entry premium per share in rupees, e.g. 120")
+    rr.add_argument("--stop-loss", type=float, required=True,
+                    help="Premium points you will allow against you, e.g. 40")
+    rr.add_argument("--target", type=float, required=True,
+                    help="Target premium per share in rupees, e.g. 200")
+    rr.add_argument("--lot-size", type=int, default=None,
+                    help="Optional shares per lot, to see rupee risk/reward per lot")
 
     return parser
 
@@ -194,6 +210,30 @@ def _run_daily_limit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_risk_reward(args: argparse.Namespace) -> int:
+    result = risk_reward(
+        entry_premium=args.premium,
+        stop_loss_points=args.stop_loss,
+        target_premium=args.target,
+        lot_size=args.lot_size,
+    )
+    print(f"Entry premium: {result.entry_premium:g}  "
+          f"Stop: {result.entry_premium - result.stop_loss_points:g}  "
+          f"Target: {result.target_premium:g}")
+    print(f"Risk:   {result.risk_points:g} points"
+          + (f" ({format_inr(result.risk_per_lot)} per lot)" if result.risk_per_lot else ""))
+    print(f"Reward: {result.reward_points:g} points"
+          + (f" ({format_inr(result.reward_per_lot)} per lot)" if result.reward_per_lot else ""))
+    print()
+    print(f"Risk:reward = 1:{result.ratio:g}")
+    print(f"Your target must hit about {result.breakeven_win_rate_percent:.0f}% of the "
+          "time just to break even (before charges).")
+    if result.ratio < 1:
+        print("Careful: you are risking more than you stand to make. "
+              "Most option buyers need the opposite.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -206,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
             return _run_payoff(args)
         if args.command == "daily-limit":
             return _run_daily_limit(args)
+        if args.command == "risk-reward":
+            return _run_risk_reward(args)
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

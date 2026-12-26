@@ -1,7 +1,7 @@
 # Nifty Options Risk Calculator
 
 A small, dependency-free Python tool that helps buyers of Indian index
-options (Nifty, Bank Nifty, and similar) answer four questions **before**
+options (Nifty, Bank Nifty, and similar) answer five questions **before**
 entering a trade:
 
 1. **How many lots can I buy?** — position sizing from your capital and
@@ -12,6 +12,10 @@ entering a trade:
 4. **Should I stop trading today?** — a daily loss limit check that
    tells you your remaining risk budget, and says stop when the
    limit is hit.
+
+5. **Is the reward worth the risk?** — a risk:reward check comparing
+   your target premium with your stop, and the win rate you need just
+   to break even.
 
 Most beginner losses in options buying come from position size, not from
 being wrong about direction. This tool makes the risk numbers impossible
@@ -146,6 +150,28 @@ optional. If the remaining budget is smaller than your per-trade cap,
 the tool warns you to risk at most the remaining amount — or stop —
 instead of quietly raising the daily limit.
 
+### 5. Risk:reward — is the target worth the stop?
+
+You buy at premium ₹120, will exit if it falls 40 points (to ₹80),
+and your target premium is ₹200:
+
+```
+python3 -m nifty_risk risk-reward --premium 120 --stop-loss 40 \
+    --target 200 --lot-size 25
+```
+
+```
+Entry premium: 120  Stop: 80  Target: 200
+Risk:   40 points (₹1,000.00 per lot)
+Reward: 80 points (₹2,000.00 per lot)
+
+Risk:reward = 1:2
+Your target must hit about 33% of the time just to break even (before charges).
+```
+
+If the ratio is worse than 1:1 — you risk more than you stand to
+make — the tool says so plainly.
+
 ## The formulas, in plain words
 
 - **Risk budget** = capital × risk % ÷ 100.
@@ -160,6 +186,10 @@ instead of quietly raising the daily limit.
   strike − premium.
 - **Payoff at expiry (call)** = max(spot − strike, 0) − premium, per
   share. **Payoff (put)** = max(strike − spot, 0) − premium.
+- **Risk:reward** = (target premium − entry premium) ÷ stop-loss
+  points. Breakeven win rate = 100 ÷ (1 + ratio). At 1:2 you must
+  win about 33% of the time just to break even, before charges.
+
 - **Remaining daily budget** = daily max loss − losses so far today.
   When it reaches zero, trading stops for the day. Full-risk trades
   left = remaining budget ÷ per-trade cap, rounded **down**.
@@ -167,7 +197,7 @@ instead of quietly raising the daily limit.
 ## Use it as a library
 
 ```python
-from nifty_risk import position_size, breakeven, payoff_table, daily_limit
+from nifty_risk import position_size, breakeven, payoff_table, daily_limit, risk_reward
 
 size = position_size(capital=20000, risk_percent=5, premium=120,
                      lot_size=25, stop_loss_points=40)
@@ -182,6 +212,10 @@ for row in payoff_table("put", strike=26000, premium=120,
 today = daily_limit(daily_max_loss=2000, losses_so_far=1000,
                     trades_taken=1, per_trade_max_loss=1000)
 print(today.remaining_budget, today.limit_hit)   # 1000.0 False
+
+rr = risk_reward(entry_premium=120, stop_loss_points=40,
+                 target_premium=200, lot_size=25)
+print(rr.ratio, rr.breakeven_win_rate_percent)   # 2.0 33.33...
 ```
 
 ## Tests

@@ -30,3 +30,8 @@ echo
 echo "=== 6. Daily loss limit hit: time to stop ==="
 python3 -m nifty_risk daily-limit --daily-max-loss 2000 \
     --losses-so-far 2000 --trades-taken 2 --per-trade-max-loss 1000
+
+echo
+echo "=== 7. Risk:reward: buy 120, stop 40 points, target 200 ==="
+python3 -m nifty_risk risk-reward --premium 120 --stop-loss 40 \
+    --target 200 --lot-size 25

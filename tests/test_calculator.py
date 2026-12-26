@@ -10,6 +10,7 @@ from nifty_risk.calculator import (
     payoff_at_expiry,
     payoff_table,
     position_size,
+    risk_reward,
 )
 
 
@@ -136,6 +137,37 @@ class DailyLimitTests(unittest.TestCase):
         for kwargs in bad_calls:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 daily_limit(**kwargs)
+
+
+class RiskRewardTests(unittest.TestCase):
+    def test_one_to_two_ratio(self) -> None:
+        # Buy 120, stop 40 points, target 200: risk 40, reward 80 -> 1:2.
+        result = risk_reward(entry_premium=120, stop_loss_points=40,
+                             target_premium=200, lot_size=25)
+        self.assertEqual(result.risk_points, 40)
+        self.assertEqual(result.reward_points, 80)
+        self.assertEqual(result.ratio, 2)
+        self.assertAlmostEqual(result.breakeven_win_rate_percent, 33.333, places=2)
+        self.assertEqual(result.risk_per_lot, 1000)
+        self.assertEqual(result.reward_per_lot, 2000)
+
+    def test_lot_size_is_optional(self) -> None:
+        result = risk_reward(entry_premium=120, stop_loss_points=40,
+                             target_premium=160)
+        self.assertEqual(result.ratio, 1)
+        self.assertEqual(result.breakeven_win_rate_percent, 50)
+        self.assertIsNone(result.risk_per_lot)
+
+    def test_rejects_target_at_or_below_entry(self) -> None:
+        for target in (120, 100):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                risk_reward(entry_premium=120, stop_loss_points=40,
+                            target_premium=target)
+
+    def test_rejects_stop_larger_than_premium(self) -> None:
+        with self.assertRaises(ValueError):
+            risk_reward(entry_premium=50, stop_loss_points=60,
+                        target_premium=100)
 
 
 class BreakevenTests(unittest.TestCase):

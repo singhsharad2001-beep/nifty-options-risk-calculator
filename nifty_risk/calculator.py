@@ -10,6 +10,7 @@ questions an index options *buyer* should answer before entering a trade:
 2. Where does the underlying need to be at expiry for me to break even?
 3. What do I make or lose at expiry at different spot prices?
 4. Have I hit my daily loss limit, and should I stop trading today?
+5. Is the reward at my target worth the risk at my stop?
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ __all__ = [
     "PositionSize",
     "PayoffRow",
     "DailyLimit",
+    "RiskReward",
     "daily_limit",
+    "risk_reward",
     "position_size",
     "breakeven",
     "payoff_at_expiry",
@@ -58,6 +61,21 @@ class DailyLimit:
     over_by: float
     per_trade_max_loss: float | None
     full_risk_trades_left: int | None
+
+
+@dataclass(frozen=True)
+class RiskReward:
+    """Result of a risk:reward check for a bought option."""
+
+    entry_premium: float
+    stop_loss_points: float
+    target_premium: float
+    risk_points: float
+    reward_points: float
+    ratio: float
+    breakeven_win_rate_percent: float
+    risk_per_lot: float | None
+    reward_per_lot: float | None
 
 
 @dataclass(frozen=True)
@@ -209,6 +227,56 @@ def daily_limit(
         over_by=max(losses_so_far - daily_max_loss, 0.0),
         per_trade_max_loss=per_trade_max_loss,
         full_risk_trades_left=full_risk_left,
+    )
+
+
+def risk_reward(
+    *,
+    entry_premium: float,
+    stop_loss_points: float,
+    target_premium: float,
+    lot_size: int | None = None,
+) -> RiskReward:
+    """Compare reward at a target premium with risk at the stop.
+
+    Example: buy at 120, stop 40 points below (exit at 80), target
+    premium 200. Risk is 40 points, reward is 80 points, so the
+    risk:reward is 1:2 — the target must be hit 1 time in 3 just to
+    break even (before charges).
+
+    Raises:
+        ValueError: If inputs are not positive, the stop is larger
+            than the premium, or the target is not above the entry.
+    """
+    _require_positive("entry_premium", entry_premium)
+    _require_positive("stop_loss_points", stop_loss_points)
+    _require_positive("target_premium", target_premium)
+    if stop_loss_points > entry_premium:
+        raise ValueError(
+            "stop_loss_points cannot be larger than the entry premium: "
+            "a bought option can lose at most the premium you paid."
+        )
+    if target_premium <= entry_premium:
+        raise ValueError(
+            "target_premium must be above entry_premium: a target at or "
+            "below your entry price is not a reward."
+        )
+    if lot_size is not None and (not isinstance(lot_size, int) or lot_size <= 0):
+        raise ValueError(f"lot_size must be a positive whole number, got {lot_size!r}.")
+
+    risk_points = stop_loss_points
+    reward_points = target_premium - entry_premium
+    ratio = reward_points / risk_points
+    return RiskReward(
+        entry_premium=entry_premium,
+        stop_loss_points=stop_loss_points,
+        target_premium=target_premium,
+        risk_points=risk_points,
+        reward_points=reward_points,
+        ratio=ratio,
+        breakeven_win_rate_percent=100 / (1 + ratio),
+        risk_per_lot=risk_points * lot_size if lot_size else None,
+        reward_per_lot=reward_points * lot_size if lot_size else None,
     )
 
 

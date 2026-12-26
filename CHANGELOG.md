@@ -4,7 +4,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] - Unreleased
+## [1.2.0] - Unreleased
+
+### Added
+
+- `risk-reward` command: compare reward at a target premium with
+  risk at your stop. Shows the 1:x ratio, rupee risk/reward per lot
+  (with `--lot-size`), and the win rate needed just to break even.
+  Warns plainly when you risk more than you stand to make.
+- `risk_reward()` library function and `RiskReward` result type.
+
+## [1.1.0] - 2026-12-26
 
 ### Added
 
